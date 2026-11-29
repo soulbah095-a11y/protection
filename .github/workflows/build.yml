@@ -1,0 +1,52 @@
+name: Construire l'APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ranger les fichiers
+        run: |
+          mkdir -p app/src/main/java/com/protection/app app/src/main/res/xml
+          mv *.kt app/src/main/java/com/protection/app/
+          mv AndroidManifest.xml app/src/main/
+          mv device_admin.xml accessibility_service.xml app/src/main/res/xml/
+          mv app_build.gradle.kts app/build.gradle.kts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Compiler
+        run: gradle assembleDebug
+      - name: Fabriquer le code QR d'installation
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          SUM=$(openssl dgst -sha256 -binary $APK | openssl base64 | tr '+/' '-_' | tr -d '=\n')
+          export SUM
+          export URL="https://github.com/${{ github.repository }}/releases/download/build-${{ github.run_number }}/app-debug.apk"
+          pip install "qrcode[pil]"
+          python3 - <<'PY'
+          import json, os, qrcode
+          d = {
+            "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME": "com.protection.app/.AdminReceiver",
+            "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": os.environ["URL"],
+            "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM": os.environ["SUM"],
+            "android.app.extra.PROVISIONING_SKIP_ENCRYPTION": True,
+            "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED": True
+          }
+          txt = json.dumps(d, separators=(",", ":"))
+          qrcode.make(txt, error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=8, border=4).save("qr.png")
+          PY
+      - name: Publier l'APK et le QR
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            qr.png
