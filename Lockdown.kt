@@ -15,10 +15,11 @@ import java.util.Calendar
 
 object Lockdown {
     const val COMMIT_DAYS = 30
-    const val LIMIT_SEC = 12 * 60      // 12 minutes par compte et par jour
+    const val LIMIT_SEC = 8 * 60       // 8 minutes par compte et par jour
     const val UNIDENT_SEC = 3 * 60     // budget de secours si le compte n'est pas reconnu
     const val GRACE_SEC = 45           // compte épuisé : temps total/jour pour se déconnecter
     const val MAX_ACCOUNTS = 5
+    const val DEPOSIT_CAP = 10_000L    // dépôt GeniusBet maximum par compte et par jour (GNF)
     const val UNID = 5                 // case de comptage « compte non reconnu »
     const val GRACE_BASE = 7           // 7..11 : temps de grâce de chaque compte épuisé
     const val LOCK_MS = 10 * 60_000L   // verrouillage du téléphone : 10 minutes
@@ -122,7 +123,11 @@ object Lockdown {
     /** Site GeniusBet : bloqué dans Chrome hors horaires / sans temps ; autres navigateurs suspendus. */
     private fun enforceWeb(c: Context, d: DevicePolicyManager, a: ComponentName) {
         val b = Bundle()
-        if (!canOpen(c)) b.putStringArray("URLBlocklist", GENIUS_SITE)
+        // Tous les sites de paris (liste en dur) sont bloqués en permanence dans Chrome.
+        // geniusbet.com.gn n'est bloqué que quand plus aucun compte n'a de temps.
+        val blocked = ArrayList<String>(BlockList.DOMAINS)
+        if (!canOpen(c)) blocked.add("geniusbet.com.gn")
+        b.putStringArray("URLBlocklist", blocked.toTypedArray())
         b.putInt("IncognitoModeAvailability", 1)          // pas de navigation privée
         try { d.setApplicationRestrictions(a, "com.android.chrome", b) } catch (e: Exception) { }
 
@@ -188,18 +193,11 @@ object Lockdown {
 
     /** GeniusBet ouvrable : bon horaire, budget de secours non épuisé, et au moins un compte avec du temps. */
     fun canOpen(c: Context): Boolean {
-        if (Config.siteBlockedToday(c)) return false
-        if (!allowedNow(c)) return false
-        if (Config.used(c, UNID) >= UNIDENT_SEC) return false
         val n = Config.accounts(c).size
-        if (n > 0 && (0 until n).all { Config.used(c, it) >= LIMIT_SEC }) return false
+        if (n > 0 && (0 until n).all { Config.used(c, it) >= LIMIT_SEC }) return false   // tous les comptes sont épuisés
         return true
     }
 
-    fun allowedNow(c: Context): Boolean {
-        val now = Calendar.getInstance()
-        val range = Config.schedule(c)[now.get(Calendar.DAY_OF_WEEK)] ?: return false
-        val h = now.get(Calendar.HOUR_OF_DAY)
-        return h >= range.first && h < range.second
-    }
+    /** Pas d'horaires : GeniusBet est accessible de 00h à 24h. Seule limite : le temps de chaque compte. */
+    fun allowedNow(c: Context): Boolean = true
 }

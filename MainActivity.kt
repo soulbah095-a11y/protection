@@ -31,8 +31,21 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Lockdown.isOwner(this)) { Lockdown.ensureService(this); TickReceiver.schedule(this) }
-        build()
+        try {
+            if (Lockdown.isOwner(this)) { Lockdown.ensureService(this); TickReceiver.schedule(this) }
+            build()
+        } catch (e: Throwable) {
+            showError(e)
+        }
+    }
+
+    private fun showError(e: Throwable) {
+        val tv = TextView(this).apply {
+            textSize = 13f; setPadding(30, 80, 30, 30)
+            text = "Erreur dans l'appli (envoie-moi une capture de cet écran) :\n\n" + e.toString() + "\n" +
+                e.stackTrace.take(12).joinToString("\n")
+        }
+        setContentView(ScrollView(this).apply { addView(tv) })
     }
 
     private fun text(col: LinearLayout, s: String, size: Float = 16f, bold: Boolean = false) {
@@ -61,15 +74,15 @@ class MainActivity : Activity() {
         }
 
         if (!serviceOn()) {
-            text(col, "⚠ Le comptage des 12 minutes n'est pas actif. Va dans Réglages > Accessibilité > " +
+            text(col, "⚠ Le comptage des 8 minutes n'est pas actif. Va dans Réglages > Accessibilité > " +
                 "Applications installées > Protection, et active-le.", 15f, true)
         }
-        if (Config.endMs(this) > 0) dashboardSection(col)
+        if (Config.endMs(this) > 0) { accountSection(col); dashboardSection(col) }
 
         val active = Lockdown.isActive(this)
         if (active) {
             text(col, "🔒 Engagement en cours : ${Lockdown.remainingDays(this)} jour(s) restant(s).", 18f, true)
-            text(col, "Horaires autorisés :\n" + scheduleSummary())
+            text(col, "Horaires : libres, 00h à 24h. Seule limite : 8 min par compte et par jour.")
             text(col, "Temps utilisé aujourd'hui :\n" + usageSummary())
             if (Config.siteBlockedToday(this)) text(col, "⛔ Le site GeniusBet est bloqué jusqu'à demain.", 16f, true)
             text(col, "Rien ne peut être modifié avant la fin de l'engagement.")
@@ -83,10 +96,9 @@ class MainActivity : Activity() {
 
     private fun usageSummary(): String {
         val accts = Config.accounts(this)
-        val lines = accts.mapIndexed { i, a ->
+        return accts.mapIndexed { i, a ->
             "Compte ${i + 1} (…${a.filter { it.isDigit() }.takeLast(3)}) : ${Config.used(this, i) / 60} / ${Lockdown.LIMIT_SEC / 60} min"
-        }
-        return (lines + "Compte non reconnu : ${Config.used(this, Lockdown.UNID) / 60} / ${Lockdown.UNIDENT_SEC / 60} min").joinToString("\n")
+        }.joinToString("\n")
     }
 
     private fun showScreenText() {
@@ -107,31 +119,13 @@ class MainActivity : Activity() {
 
     // ---------- Formulaire de réglage ----------
     private fun setupForm(col: LinearLayout) {
-        text(col, "1. Horaires autorisés (heures de 0 à 24)", 18f, true)
-        val old = Config.schedule(this)
-        for ((d, name) in days) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val cb = CheckBox(this).apply { text = name; isChecked = old.containsKey(d) }
-            val s = EditText(this).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER; hint = "de"; setText((old[d]?.first ?: 18).toString())
-                layoutParams = LinearLayout.LayoutParams(150, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-            val e = EditText(this).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER; hint = "à"; setText((old[d]?.second ?: 20).toString())
-                layoutParams = LinearLayout.LayoutParams(150, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-            cb.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            row.addView(cb); row.addView(s); row.addView(e); col.addView(row)
-            dayBox[d] = cb; startBox[d] = s; endBox[d] = e
-        }
-
         text(col, "2. Appli GeniusBet (seulement si tu en as une)", 18f, true)
         text(col, "Toutes les autres applis de paris et de jeux de hasard (1xBet, Melbet, Betwinner, Premier Bet, Yellowbet, Lonagui, Guinée Games, Aviator...) sont bloquées en permanence, automatiquement, même installées plus tard.", 14f)
         appsInfo = TextView(this).apply { text = "${chosenPkgs.size} appli(s) choisie(s)" }
         col.addView(appsInfo)
         button(col, "Choisir l'appli GeniusBet") { pickApps() }
 
-        text(col, "3. Tes comptes GeniusBet (12 min par jour chacun)", 18f, true)
+        text(col, "3. Tes comptes GeniusBet (8 min par jour chacun)", 18f, true)
         text(col, "Entre le numéro de téléphone de chacun de tes comptes (celui que tu tapes pour te connecter). L'appli reconnaît le compte quand ce numéro est saisi à la connexion, puis compte les minutes. Pour vérifier, ouvre GeniusBet dans Chrome, tape un numéro, reviens ici et touche le bouton.", 14f)
         accBox.clear()
         val oldAcc = Config.accounts(this)
@@ -141,8 +135,8 @@ class MainActivity : Activity() {
         }
         button(col, "Voir ce que l'appli lit dans GeniusBet") { showScreenText() }
 
-        text(col, "4. Filtre des sites (NextDNS)", 18f, true)
-        text(col, "Entre l'identifiant de ton profil NextDNS (6 caractères) :", 14f)
+        text(col, "4. Filtre DNS (facultatif)", 18f, true)
+        text(col, "Facultatif : les sites de paris sont déjà bloqués dans Chrome par l'appli. Laisse vide si tu n'as pas de profil NextDNS.", 14f)
         dnsBox = EditText(this).apply { hint = "ex : a1b2c3"; setText(Config.dnsHost(this@MainActivity)) }
         col.addView(dnsBox)
 
@@ -173,16 +167,6 @@ class MainActivity : Activity() {
 
     private fun confirm() {
         val sched = HashMap<Int, Pair<Int, Int>>()
-        for ((d, name) in days) {
-            if (!dayBox[d]!!.isChecked) continue
-            val s = startBox[d]!!.text.toString().toIntOrNull()
-            val e = endBox[d]!!.text.toString().toIntOrNull()
-            if (s == null || e == null || s !in 0..23 || e !in 1..24 || s >= e) {
-                toast("Horaires invalides pour $name"); return
-            }
-            sched[d] = s to e
-        }
-        if (dnsBox.text.isBlank()) { toast("Entre ton identifiant NextDNS"); return }
 
         val accts = accBox.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
         if (accts.isEmpty()) { toast("Entre au moins un numéro de compte GeniusBet"); return }
@@ -228,6 +212,30 @@ class MainActivity : Activity() {
             .split(":").contains(cn)
     }
 
+    /**
+     * Choix du compte en cours. Si l'appli arrive à LIRE un numéro de compte à l'écran, c'est lui qui fait foi
+     * (il corrige ce choix). Sinon, c'est ta déclaration. Le choix est verrouillé tant que GeniusBet est ouvert,
+     * et un compte épuisé ne peut pas être choisi.
+     */
+    private fun accountSection(col: LinearLayout) {
+        val accts = Config.accounts(this)
+        if (accts.isEmpty()) return
+        val cur = Config.current(this)
+        val locked = System.currentTimeMillis() - Config.lastOnGenius(this) < 8000
+        text(col, "Compte que tu utilises", 18f, true)
+        text(col, if (cur in accts.indices) "Compte en cours : ${cur + 1}" else "Aucun compte choisi (3 min de secours par jour)", 15f, true)
+        if (locked) text(col, "Ferme GeniusBet d'abord pour changer de compte.", 14f)
+        accts.forEachIndexed { i, a ->
+            val left = maxOf(0, Lockdown.LIMIT_SEC - Config.used(this, i)) / 60
+            val tail = a.filter { it.isDigit() }.takeLast(3)
+            button(col, "Compte ${i + 1} (…$tail) : $left min · dépôts ${Config.deposited(this, i)} / ${Lockdown.DEPOSIT_CAP}",
+                !locked && Config.used(this, i) < Lockdown.LIMIT_SEC) {
+                Config.setCurrent(this, i); build()
+            }
+        }
+        text(col, "Choisis le compte AVANT d'ouvrir GeniusBet, et celui sur lequel tu es vraiment connecté.", 13f)
+    }
+
     private fun gnf(x: Long) = String.format(java.util.Locale.FRANCE, "%,d", x) + " GNF"
 
     private fun dashboardSection(col: LinearLayout) {
@@ -241,8 +249,7 @@ class MainActivity : Activity() {
         text(col, "Dépenses", 18f, true)
         text(col, "Aujourd'hui : ${gnf(st.spentDay)} sur ${gnf(st.budgetDay)} (40 %)\n" +
             "Ce mois : ${gnf(st.spentMonth)} sur ${gnf(st.budgetMonth)} (40 %)\n" +
-            "Opérations aujourd'hui : ${st.opsDay} / ${Finance.DAY_OPS}\n" +
-            "Montant restant autorisé : ${gnf(st.remaining)}  (max ${gnf(Finance.DAY_CAP)} par jour)", 15f)
+            "Budget restant autorisé : ${gnf(st.remaining)}", 15f)
 
         text(col, "Épargne protégée (60 %)", 18f, true)
         val saved = st.gainMonth - st.spentMonth

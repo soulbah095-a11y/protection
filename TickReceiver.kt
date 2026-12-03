@@ -22,7 +22,11 @@ class TickReceiver : BroadcastReceiver() {
             )
             val at = System.currentTimeMillis() + 60_000L
             // setAlarmClock : fonctionne en veille sans permission spéciale
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(at, pi), pi)
+            try {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, pi), pi)
+            } catch (e: SecurityException) {
+                try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) } catch (e2: Exception) { }
+            }
         }
     }
 }
