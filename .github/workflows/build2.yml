@@ -1,0 +1,32 @@
+name: Construire v2
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ranger les fichiers
+        run: |
+          mkdir -p app/src/main/java/com/protection/app app/src/main/res/xml
+          mv *.kt app/src/main/java/com/protection/app/
+          mv AndroidManifest.xml app/src/main/
+          mv device_admin.xml accessibility_service.xml app/src/main/res/xml/
+          mv app_build.gradle.kts app/build.gradle.kts
+          mv debug.keystore app/debug.keystore
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Compiler
+        run: gradle assembleDebug
+      - name: Publier l'APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2-${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
